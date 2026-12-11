@@ -1,6 +1,6 @@
 function run_project(mode)
 % RUN_PROJECT  Reproduce all tables and both report figures.
-% run_project('figures')    Redraw the figures after a full run.
+% run_project('figures')    Refresh figures and Table 1 after a full run.
 % run_project('threshold')  Compute the speed threshold only.
 outDir = fileparts(mfilename('fullpath'));
 speeds = [0.2, 0.4, 0.6, 0.8];
@@ -22,6 +22,9 @@ if nargin
     assert(height(ref) == 1 && abs(measurement(5)-ref.peak) < 1e-8 ...
         && abs(profile.W-ref.W50) < 1e-8, ...
         'The numerical profile differs from the saved finest-grid results.');
+    runs = readtable(fullfile(outDir,'refinement.csv'));
+    fast = runs.v == speeds(end);
+    write_diagnostic_table(runs(fast,:),diagnostics(diagnostics.v == speeds(end),:),outDir);
     plot_profiles(profile,outDir);
     plot_concentration_speeds(fine,diagnostics(abs(diagnostics.h-h)<1e-12,:),outDir);
     return
@@ -245,8 +248,10 @@ file = fopen(fullfile(outDir,'diagnostic_rows.tex'),'w');
 assert(file >= 0,'Could not write the diagnostic table.');
 closer = onCleanup(@() fclose(file));
 for i = 1:height(D)
-    fprintf(file,'%.3f & %.5f & $%+.6f$ & $%+.6f$ & $%+.6f$ ', ...
-        D.h(i),R.peak_abs_error(i),D.error_total(i),D.error_spatial_estimator(i),D.error_profile(i));
+    % Width errors are in units of 10^-3. The peak error is unscaled.
+    fprintf(file,'%.3f & %.5f & $%+.3f$ & $%+.3f$ & $%+.3f$ ', ...
+        D.h(i),R.peak_abs_error(i),1e3*D.error_spatial_estimator(i), ...
+        1e3*D.error_profile(i),1e3*D.error_total(i));
     fprintf(file,'%s\n','\\');
 end
 end
@@ -258,8 +263,8 @@ peak = 8*g^2;
 ink = [32 43 51]/255;
 navy = [25 59 83]/255;
 rust = [182 77 24]/255;
-slate = [93 108 119]/255;
-ochre = [142 91 36]/255;
+slate = [78 96 108]/255;
+ochre = [133 80 26]/255;
 paleOchre = [249 230 194]/255;
 fig = figure('Color','white','Units','inches','Position',[0.5 0.5 7.15 2.86], ...
     'Visible','off');
@@ -282,11 +287,11 @@ clim(map,[0 peak]);
 plot(map,[-4 -0.95],[0 0],'--','Color',slate,'LineWidth',0.8);
 plot(map,[0.95 4],[0 0],'--','Color',slate,'LineWidth',0.8);
 plot(map,0,0,'o','MarkerSize',4.2,'MarkerEdgeColor','white','LineWidth',1.1);
-text(map,-3.74,0.42,'$t=0$','Interpreter','latex','FontSize',9.3,'Color',ink);
+text(map,-3.74,0.48,'$t=0$','Interpreter','latex','FontSize',10.1,'Color',ink);
 xlim(map,[-4 4]); ylim(map,[-4 4]);
 xticks(map,-4:2:4); yticks(map,-4:2:4);
-xlabel(map,'Position, {\it x}','Interpreter','tex','FontSize',10);
-ylabel(map,'Time, {\it t}','Interpreter','tex','FontSize',10);
+xlabel(map,'Position, {\it x}','Interpreter','tex','FontSize',10.6);
+ylabel(map,'Time, {\it t}','Interpreter','tex','FontSize',10.6);
 format_profile_axes(map,ink);
 profile_heading(map,'(a)','Collision in space and time');
 
@@ -294,16 +299,16 @@ bar = colorbar(map);
 bar.Units = 'normalized';
 bar.Position = [0.367 0.207 0.013 0.689];
 bar.Ticks = [0 peak/2 peak]; bar.TickLabels = {'0','6.25','12.5'};
-bar.FontName = 'Helvetica'; bar.FontSize = 8.5;
+bar.FontName = 'Helvetica'; bar.FontSize = 9.5;
 bar.Color = slate; bar.LineWidth = 0.48; bar.TickLength = 0.025;
-bar.Title.String = '$e$'; bar.Title.Interpreter = 'latex'; bar.Title.FontSize = 10;
+bar.Title.String = '$e$'; bar.Title.Interpreter = 'latex'; bar.Title.FontSize = 10.8;
 map.Position = mapPosition;
 
 ax = axes(fig,'Position',[0.535 0.207 0.451 0.689]); hold(ax,'on');
 xlim(ax,[-3 3]); ylim(ax,[0 15.1]);
 xticks(ax,-3:3); yticks(ax,[0 4 8 12]);
-xlabel(ax,'Position, {\it x}','Interpreter','tex','FontSize',10);
-ylabel(ax,'Energy density, {\it e}','Interpreter','tex','FontSize',10);
+xlabel(ax,'Position, {\it x}','Interpreter','tex','FontSize',10.6);
+ylabel(ax,'Energy density, {\it e}','Interpreter','tex','FontSize',10.6);
 format_profile_axes(ax,ink);
 profile_heading(ax,'(b)','At collision');
 
@@ -320,9 +325,9 @@ for k = [1 numel(xf)]
 end
 plot(ax,[-r r],[level level],'-','Color',ochre,'LineWidth',1.05);
 text(ax,r+0.13,level,sprintf('$W_{50}=%.3f$',s.W),'Color',ochre,...
-     'FontSize',9.5,'Interpreter','latex','VerticalAlignment','middle');
+     'FontSize',10.1,'Interpreter','latex','VerticalAlignment','middle');
 text(ax,0,3.1,'$E/2$','HorizontalAlignment','center','Interpreter','latex', ...
-     'Color',ochre,'FontSize',9.4);
+     'Color',ochre,'FontSize',10.1);
 
 xLine = linspace(-3,3,801);
 isolated = plot(ax,xLine,4*g^2./cosh(g*xLine).^2,'--','Color',slate,'LineWidth',1.25);
@@ -333,9 +338,9 @@ measured = plot(ax,s.x(i),s.e(i),'o','LineStyle','none','Color',rust, ...
      'MarkerFaceColor','white','MarkerSize',3.6,'LineWidth',1.05);
 plot(ax,[0.07 0.77 0.94],[peak 12.75 12.75],'-','Color',slate,'LineWidth',0.60);
 text(ax,1.00,12.75,sprintf('$P=%.1f$',peak),'Interpreter','latex', ...
-     'Color',navy,'FontSize',9.6,'VerticalAlignment','middle');
-key = legend(ax,[exact measured isolated],{'Exact collision','Measured','Isolated kink'}, ...
-    'Location','northwest','Box','off','FontName','Helvetica','FontSize',8.4, ...
+     'Color',navy,'FontSize',10.1,'VerticalAlignment','middle');
+key = legend(ax,[exact measured isolated],{'Exact pair','Numerical','Isolated kink'}, ...
+    'Location','northwest','Box','off','FontName','Helvetica','FontSize',9.55, ...
     'TextColor',ink,'Color','none');
 key.ItemTokenSize = [14 7];
 exportgraphics(fig,fullfile(outDir,'collision_profiles.pdf'),'ContentType','vector', ...
@@ -344,7 +349,7 @@ close(fig)
 end
 
 function format_profile_axes(ax,ink)
-set(ax,'FontName','Helvetica','FontSize',9.2,'TickDir','out','Box','off', ...
+set(ax,'FontName','Helvetica','FontSize',10.0,'TickDir','out','Box','off', ...
     'LineWidth',0.66,'TickLength',[0.018 0.018],'Layer','top', ...
     'XColor',ink,'YColor',ink);
 end
@@ -352,7 +357,7 @@ end
 function profile_heading(ax,letter,label)
 text(ax,0,1.075,['{\bf ' letter '}  ' label],'Units','normalized', ...
      'HorizontalAlignment','left','VerticalAlignment','bottom', ...
-     'Interpreter','tex','FontName','Helvetica','FontSize',10.1, ...
+     'Interpreter','tex','FontName','Helvetica','FontSize',10.65, ...
      'Color',[0.115 0.15 0.17],'Clipping','off');
 end
 
@@ -362,13 +367,13 @@ fig = figure('Color','white','Units','inches','Position',[1 1 7.15 3.18], ...
 ink = [32 43 51]/255;
 navy = [25 59 83]/255;
 rust = [182 77 24]/255;
-neutral = [102 110 116]/255;
+neutral = [68 86 98]/255;
 gridInk = [217 222 223]/255;
-rangeFill = [236 241 242]/255;
+rangeFill = [232 240 241]/255;
 speeds = [0.2 0.4 0.6 0.8];
 speedInk = [25 59 83; 132 78 140; 16 116 109; 182 77 24]/255;
 lineStyle = {':','--','-.','-'};
-base = {'FontName','Helvetica','FontSize',9.3,'TickDir','out','Box','off', ...
+base = {'FontName','Helvetica','FontSize',10,'TickDir','out','Box','off', ...
     'Color','white','LineWidth',0.65,'TickLength',[0.018 0.018], ...
     'XColor',ink,'YColor',ink,'Layer','top'};
 left = axes(fig,'Position',[0.080 0.190 0.425 0.678],base{:});
@@ -376,7 +381,7 @@ hold(left,'on')
 xlim(left,[0 2.5]); ylim(left,[0 1]);
 xticks(left,0:0.5:2.5); yticks(left,0:0.25:1);
 yticklabels(left,{'0','0.25','0.5','0.75','1'});
-for y = [0.25 0.75 1]
+for y = [0.75 1]
     plot(left,[0 2.5],[y y],'-','Color',gridInk,'LineWidth',0.42);
 end
 plot(left,[0 2.5],[0.5 0.5],'-','Color',neutral,'LineWidth',0.70);
@@ -387,55 +392,50 @@ for k = 1:numel(speeds)
     speed = speeds(k);
     gamma = 1/sqrt(1-speed^2);
     plot(left,w,tanh(gamma*w/2),lineStyle{k}, ...
-        'Color',speedInk(k,:),'LineWidth',1.45);
+        'Color',speedInk(k,:),'LineWidth',1.5);
     measurements(k) = fineTests.F1_FD(abs(fineTests.v-speed)<1e-8);
 end
 for k = 1:numel(speeds)
-    plot(left,log(3)*sqrt(1-speeds(k)^2),0.5,'d', ...
-        'MarkerSize',6.1,'MarkerEdgeColor','white','MarkerFaceColor',speedInk(k,:), ...
-        'LineWidth',0.48);
-end
-for k = 1:numel(speeds)
-    plot(left,1,measurements(k),'o','MarkerSize',4.2, ...
+    plot(left,1,measurements(k),'o','MarkerSize',3.25, ...
         'MarkerFaceColor','white','MarkerEdgeColor',speedInk(k,:), ...
-        'LineWidth',0.95);
+        'LineWidth',0.85);
 end
 plot(left,[0.62 0.965],[0.765 measurements(end)+0.013],'-', ...
     'Color',speedInk(end,:),'LineWidth',0.6);
 text(left,0.59,0.776,sprintf('%.1f%%',100*measurements(end)), ...
-    'Color',speedInk(end,:),'FontName','Helvetica','FontSize',9.1, ...
+    'Color',speedInk(end,:),'FontName','Helvetica','FontSize',9.8, ...
     'HorizontalAlignment','right','VerticalAlignment','middle');
 plot(left,[1.04 1.28],[measurements(1)-0.015 0.376],'-', ...
     'Color',speedInk(1,:),'LineWidth',0.6);
 text(left,1.30,0.37,sprintf('%.1f%%',100*measurements(1)), ...
-    'Color',speedInk(1,:),'FontName','Helvetica','FontSize',9.1, ...
+    'Color',speedInk(1,:),'FontName','Helvetica','FontSize',9.8, ...
     'VerticalAlignment','middle');
-text(left,2.47,0.520,'50% of total energy', ...
-    'Color',neutral,'FontName','Helvetica','FontSize',8.4, ...
+text(left,2.47,0.515,'50% of total energy', ...
+    'Color',neutral,'FontName','Helvetica','FontSize',9.3, ...
     'HorizontalAlignment','right','VerticalAlignment','bottom');
-text(left,1.045,0.040,'$w=1$','Color',neutral,'Interpreter','latex', ...
-    'FontSize',9,'VerticalAlignment','bottom');
+text(left,0.95,0.047,'$w=1$','Color',neutral,'Interpreter','latex', ...
+    'FontSize',9.8,'HorizontalAlignment','right','VerticalAlignment','bottom');
 keyX = [1.30 1.92 1.30 1.92];
-keyY = [0.210 0.210 0.110 0.110];
+keyY = [0.185 0.185 0.075 0.075];
 for k = 1:numel(speeds)
     plot(left,keyX(k)+[0 0.15],keyY(k)*[1 1],lineStyle{k}, ...
         'Color',speedInk(k,:),'LineWidth',1.5);
     text(left,keyX(k)+0.19,keyY(k),sprintf('$%.1f$',speeds(k)), ...
-        'Interpreter','latex','FontSize',9.1,'Color',ink, ...
+        'Interpreter','latex','FontSize',9.8,'Color',ink, ...
         'VerticalAlignment','middle');
 end
-text(left,1.30,0.284,'Incoming speed, {\it v}','Interpreter','tex', ...
-    'Color',ink,'FontName','Helvetica','FontSize',8.5,'VerticalAlignment','middle');
-xlabel(left,'Full interval width, {\it w}','Interpreter','tex','FontSize',10.2);
-ylabel(left,'Energy fraction, {\it F_{v}(w)}','Interpreter','tex','FontSize',10.2);
-text(left,0,1.086,'{\bf (a)}  Energy inside a centred interval', ...
-    'Units','normalized','FontName','Helvetica','FontSize',10.4, ...
+text(left,1.30,0.286,'Incoming speed, {\it v}','Interpreter','tex', ...
+    'Color',ink,'FontName','Helvetica','FontSize',9.4,'VerticalAlignment','middle');
+xlabel(left,'Full interval width, {\it w}','Interpreter','tex','FontSize',10.6);
+ylabel(left,'Energy fraction, {\it F_{v}(w)}','Interpreter','tex','FontSize',10.6);
+text(left,0,1.086,'{\bf (a)}  Energy fraction in a centred interval', ...
+    'Units','normalized','FontName','Helvetica','FontSize',10.65, ...
     'Color',ink,'VerticalAlignment','bottom','Clipping','off');
 
 top = axes(fig,'Position',[0.618 0.604 0.357 0.264],base{:});
 bottom = axes(fig,'Position',[0.618 0.190 0.357 0.264],base{:});
 trendX = linspace(0,0.84,321);
-limits = {[6 28],[0.55 1.15]};
+limits = {[6 28],[0.55 1.31]};
 tickValues = {[8 16 24],[0.6 0.8 1.0]};
 tickLabels = {{'8','16','24'},{'0.6','0.8','1.0'}};
 axesList = [top bottom];
@@ -450,36 +450,42 @@ for j = 1:2
     patch(ax,[0.6 0.8 0.8 0.6],limits{j}([1 1 2 2]), ...
         rangeFill,'EdgeColor','none');
     for y = tickValues{j}
-        plot(ax,[0 0.84],[y y],'-','Color',gridInk,'LineWidth',0.42);
+        leftEdge = 0;
+        if j == 1 && y == 24
+            leftEdge = 0.54;
+        end
+        plot(ax,[leftEdge 0.84],[y y],'-','Color',gridInk,'LineWidth',0.42);
     end
     if j == 2
         plot(ax,[vStar vStar],[limits{j}(1) 1],':','Color',neutral, ...
-            'LineWidth',0.7);
+            'LineWidth',0.85);
     end
     plot(ax,trendX,trend{j},'-','Color',navy,'LineWidth',1.5);
     plot(ax,fine.v,fd{j},'o','MarkerSize',5.0,'LineWidth',1.05, ...
         'MarkerFaceColor','white','MarkerEdgeColor',rust);
 end
 xticklabels(top,{});
-xlabel(bottom,'Incoming speed, {\it v}','Interpreter','tex','FontSize',10.2);
+xlabel(bottom,'Incoming speed, {\it v}','Interpreter','tex','FontSize',10.6);
 text(top,0,1.212,'{\bf (b)}  Peak density, {\it P}', ...
-    'Units','normalized','FontName','Helvetica','FontSize',10.4,'Color',ink, ...
+    'Units','normalized','FontName','Helvetica','FontSize',10.65,'Color',ink, ...
     'VerticalAlignment','bottom','Clipping','off');
-text(bottom,0,1.075,'{\bf (c)}  Half-energy width, {\it W_{50}}', ...
-    'Units','normalized','FontName','Helvetica','FontSize',10.4,'Color',ink, ...
+text(bottom,0,1.10,'{\bf (c)}  Half-energy width, {\it W}_{50}', ...
+    'Units','normalized','FontName','Helvetica','FontSize',10.65,'Color',ink, ...
     'VerticalAlignment','bottom','Clipping','off');
-text(top,0.036,22.5,'$P(0.8)/P(0.6)=16/9$','Interpreter','latex', ...
-    'Color',ink,'FontSize',9,'VerticalAlignment','middle');
-text(bottom,vStar-0.025,0.71,sprintf('$v_* \\approx %.3f$',vStar), ...
-    'Interpreter','latex','HorizontalAlignment','right', ...
-    'Color',neutral,'FontSize',9,'VerticalAlignment','middle');
-plot(top,[0.018 0.080],[1 1]*13.6,'Color',navy,'LineWidth',1.5);
-text(top,0.100,13.6,'Exact','FontName','Helvetica','FontSize',8.7, ...
+ratios = {'$P(0.8)/P(0.6)=16/9$','$W_{50}(0.8)/W_{50}(0.6)=3/4$'};
+for j = 1:2
+    text(axesList(j),0.036,0.85,ratios{j},'Units','normalized', ...
+        'Interpreter','latex','Color',navy,'FontSize',9.85,'VerticalAlignment','middle');
+end
+text(bottom,0.033,0.715,sprintf('$v_* \\approx %.3f$',vStar), ...
+    'Interpreter','latex','Color',neutral,'FontSize',10.1,'VerticalAlignment','middle');
+plot(top,[0.030 0.095],[1 1]*13.55,'Color',navy,'LineWidth',1.5);
+text(top,0.112,13.55,'Exact','FontName','Helvetica','FontSize',9.4, ...
     'Color',ink,'VerticalAlignment','middle');
-plot(top,0.298,13.6,'o','MarkerSize',5,'LineWidth',1.05, ...
+plot(top,0.283,13.55,'o','MarkerSize',5,'LineWidth',1.05, ...
     'MarkerFaceColor','white','MarkerEdgeColor',rust);
-text(top,0.329,13.6,'Measured','FontName','Helvetica', ...
-    'FontSize',8.7,'Color',ink,'VerticalAlignment','middle');
+text(top,0.308,13.55,'Numerical','FontName','Helvetica', ...
+    'FontSize',9.4,'Color',ink,'VerticalAlignment','middle');
 exportgraphics(fig,fullfile(outDir,'speed_dependence.pdf'),'ContentType','vector', ...
     'BackgroundColor','white');
 close(fig)
