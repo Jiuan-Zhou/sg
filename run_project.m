@@ -1,5 +1,6 @@
 function run_project(mode)
 % RUN_PROJECT  Reproduce all tables and both report figures.
+% run_project('timing')     Compare the two collision times for Table 2.
 % run_project('figures')    Refresh figures and Table 1 after a full run.
 % run_project('threshold')  Compute the speed threshold only.
 outDir = fileparts(mfilename('fullpath'));
@@ -8,7 +9,11 @@ spacings = [0.1, 0.05, 0.025];
 L = 32;
 T = 8;
 if nargin
-    mode = validatestring(mode,{'figures','threshold'});
+    mode = validatestring(mode,{'figures','threshold','timing'});
+    if strcmp(mode,'timing')
+        check_timing(speeds,outDir);
+        return
+    end
     if strcmp(mode,'threshold')
         write_threshold_table(spacings,L,T,outDir);
         return
@@ -95,6 +100,7 @@ paired.delta_peak_pct = 100*(paired.peak_sep-paired.peak_matched)./paired.peak_e
 paired.delta_W50_pct = 100*(paired.W50_sep-paired.W50_matched)./paired.W50_exact;
 writetable(paired,fullfile(outDir,'paired_launch.csv'));
 write_launch_table(paired,launchRuns,matchedRuns,outDir);
+check_timing(speeds,outDir);
 plot_profiles(selected,outDir);
 plot_concentration_speeds(fine,diagnostics(diagnostics.h == spacings(end),:),outDir);
 disp(fine(:,{'v','t_collision','peak','peak_exact','W50','W50_exact'}))
@@ -103,7 +109,7 @@ fprintf('Largest finest-grid relative errors: peak %.6f%%, W50 %.6f%%.\n', ...
     100*max(fine.W50_abs_error./fine.W50_exact));
 end
 
-function [measurements,profile,tests,F1] = solve_collision(v,h,L,T,keep,halfSeparation,matchVelocity)
+function [measurements,profile,tests,F1,widths] = solve_collision(v,h,L,T,keep,halfSeparation,matchVelocity)
 dt = h/4;
 x = linspace(-L,L,round(2*L/h)+1)';
 mid = (numel(x)+1)/2;
@@ -172,13 +178,61 @@ for n = 1:round((T+1)/dt)
             profile.e = e;
             profile.W = W;
         end
+        if nargout > 4
+            after = zeros(size(u));
+            after(2:end-1) = 2*next(2:end-1)-u(2:end-1)+dt^2*wave_rhs(next,h);
+            fields = [older,prev,u,next];
+            rates = [olderVel,prevVel,vel,(after-u)/(2*dt)];
+            widths = timed_widths(x,fields,rates,h,mid,a);
+        end
         break
+    end
+    if nargout > 4
+        older = prev;
+        olderVel = prevVel;
     end
     prev = u;
     u = next;
     prevVel = vel;
 end
 assert(found,'No downward centre crossing was found in the simulation.');
+end
+
+function widths = timed_widths(x,fields,rates,h,mid,alpha)
+% The crossing is between samples 2 and 3. Use the same width fit at both times.
+centre = zeros(1,4);
+w = zeros(1,4);
+for k = 1:4
+    e = energy_density(fields(:,k),rates(:,k),h);
+    centre(k) = e(mid);
+    w(k) = half_energy_width(x,e,h,mid);
+end
+[~,j] = max(centre);
+assert(j == 2 || j == 3,'Central maximum outside the crossing bracket.');
+idx = j-1:j+1;
+p = polyfit(-1:1,centre(idx),2);
+s = -p(2)/(2*p(1));
+assert(p(1) < 0 && abs(s) <= 0.5,'Invalid central maximum.');
+widths = polyval(polyfit(-1:1,w(idx),2),[2+alpha-j,s]);
+end
+
+function check_timing(speeds,outDir)
+a = 3;
+rows = zeros(2*numel(speeds),5);
+i = 0;
+for v = speeds
+    for h = [0.025,0.0125]
+        [sup,~,~,~,ws] = solve_collision(v,h,64,a/v,false,a,false);
+        [matched,~,~,~,wm] = solve_collision(v,h,64,a/v,false,a,true);
+        i = i+1;
+        rows(i,:) = [v,h,100*([sup(8),ws]-[matched(8),wm])/sup(9)];
+    end
+end
+timing = array2table(rows,'VariableNames',{'v','h','original_pct','crossing_pct','peak_time_pct'});
+timing.shift_pp = timing.peak_time_pct-timing.crossing_pct;
+writetable(timing,fullfile(outDir,'timing.csv'));
+disp(timing)
+fprintf('Largest timing effect: %.8f percentage points.\n',max(abs(timing.shift_pp)));
 end
 
 function [W,E] = half_energy_width(x,e,h,mid)
