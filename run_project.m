@@ -65,7 +65,8 @@ write_diagnostic_table(allRuns(fast,:),diagnostics(fast,:),outDir);
 write_threshold_table(spacings,L,T,outDir);
 halfSeparations = [3, 5, 9];
 controlSpacings = [0.05, 0.025, 0.0125];
-numPairs = numel(speeds)*numel(halfSeparations)*numel(controlSpacings);
+fastSpacings = [0.00625, 0.003125];
+numPairs = numel(speeds)*numel(halfSeparations)*numel(controlSpacings) + numel(fastSpacings);
 launchData = zeros(numPairs,numel(names)+1);
 matchedData = zeros(numPairs,numel(names));
 tau = zeros(numPairs,1);
@@ -73,7 +74,11 @@ row = 0;
 for a = halfSeparations
     for v = speeds
         g = 1/sqrt(1-v^2);
-        for h = controlSpacings
+        grids = controlSpacings;
+        if a == 3 && v == 0.8
+            grids = [grids,fastSpacings];
+        end
+        for h = grids
             row = row + 1;
             tau(row) = asinh(v*sinh(g*a))/(g*v);
             launchData(row,:) = [a, solve_collision(v,h,64,a/v,false,a,false)];
@@ -99,6 +104,11 @@ paired.W50_exact = launchRuns.W50_exact;
 paired.delta_peak_pct = 100*(paired.peak_sep-paired.peak_matched)./paired.peak_exact;
 paired.delta_W50_pct = 100*(paired.W50_sep-paired.W50_matched)./paired.W50_exact;
 paired = match_energy(paired,launchRuns,matchedRuns);
+
+% Every exact speed gives the same product P*W50^2.
+C = 8*log(3)^2;
+paired.product_sup_pct = 100*(paired.peak_sep.*paired.W50_sep.^2/C-1);
+paired.product_matched_pct = 100*(paired.peak_matched.*paired.W50_matched.^2/C-1);
 writetable(paired,fullfile(outDir,'paired_launch.csv'));
 write_launch_table(paired,outDir);
 check_timing(speeds,outDir);
@@ -333,6 +343,17 @@ R.peak_E = R.E_sup.^2/32;
 R.W50_E = 16*log(3)./R.E_sup;
 R.peak_equal_pct = 100*(R.peak_sep./R.peak_E-1);
 R.W50_equal_pct = 100*(R.W50_sep./R.W50_E-1);
+
+% Evolve the exact pair at v_E on the same grid to measure numerical bias.
+bias = zeros(height(R),2);
+for j = 1:height(R)
+    a = R.half_separation(j);
+    vE = R.v_E(j);
+    ref = solve_collision(vE,R.h(j),64,a/vE,false,a,true);
+    bias(j,:) = 100*([ref(5)/R.peak_E(j),ref(8)/R.W50_E(j)]-1);
+end
+R.peak_control_pct = bias(:,1);
+R.W50_control_pct = bias(:,2);
 end
 
 function write_launch_table(R,outDir)
@@ -349,7 +370,9 @@ for j = 1:height(fine)
         fine.peak_equal_pct(j),fine.W50_equal_pct(j));
     fprintf(file,' %s\n','\\');
 end
-disp(rows(rows.h<=0.025,{'v','h','delta_E_pct','v_E','peak_equal_pct','W50_equal_pct'}))
+disp(rows(rows.h<=0.025,{'v','h','v_E','peak_equal_pct','W50_equal_pct', ...
+    'peak_control_pct','W50_control_pct'}))
+disp(rows(rows.v==0.2 & rows.h<=0.025,{'v','h','product_sup_pct','product_matched_pct'}))
 end
 
 function plot_profiles(s,outDir)
