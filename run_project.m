@@ -1,6 +1,6 @@
 function run_project(mode)
 % RUN_PROJECT  Reproduce all tables and both report figures.
-% run_project('timing')     Compare the two collision times for Table 2.
+% run_project('timing')     Compare two ways of defining the collision time.
 % run_project('figures')    Refresh figures and Table 1 after a full run.
 % run_project('threshold')  Compute the speed threshold only.
 outDir = fileparts(mfilename('fullpath'));
@@ -98,8 +98,9 @@ paired.peak_exact = launchRuns.peak_exact;
 paired.W50_exact = launchRuns.W50_exact;
 paired.delta_peak_pct = 100*(paired.peak_sep-paired.peak_matched)./paired.peak_exact;
 paired.delta_W50_pct = 100*(paired.W50_sep-paired.W50_matched)./paired.W50_exact;
+paired = match_energy(paired,launchRuns,matchedRuns);
 writetable(paired,fullfile(outDir,'paired_launch.csv'));
-write_launch_table(paired,launchRuns,matchedRuns,outDir);
+write_launch_table(paired,outDir);
 check_timing(speeds,outDir);
 plot_profiles(selected,outDir);
 plot_concentration_speeds(fine,diagnostics(diagnostics.h == spacings(end),:),outDir);
@@ -311,24 +312,44 @@ for i = 1:height(D)
 end
 end
 
-function write_launch_table(paired,launch,matched,outDir)
-sel = paired.h == 0.025 & paired.half_separation == 3;
-v = paired.v(sel);
+function R = match_energy(R,launch,matched)
+% At fixed initial field only the kinetic energy changes (equation 9).
+v = R.v;
 g = 1./sqrt(1-v.^2);
-A = g.*paired.half_separation(sel);
-kinetic = -100*(1-v.^2)./(1+v.^2.*sinh(A).^2);
-energy = 100*(launch.energy_initial(sel)-matched.energy_initial(sel))./(16*g);
-values = [kinetic energy paired.delta_peak_pct(sel) paired.delta_W50_pct(sel)];
-labels = {'Initial kinetic energy','Initial total energy','Peak density','Half-energy width'};
-assert(isequal(v,[0.2;0.4;0.6;0.8]));
+A = g.*R.half_separation;
+R.delta_K_pct = -100*(1-v.^2)./(1+v.^2.*sinh(A).^2);
+d = -(1-v.^2).*(1+2*A./sinh(2*A))./(2*cosh(A).^2);
+dGrid = (launch.energy_initial-matched.energy_initial)./(16*g);
+assert(all(abs(dGrid-d)<1e-10),'Check the launch energy difference.');
+R.delta_E_pct = 100*d;
+R.speed_only_peak_pct = 100*d.*(2+d);
+R.speed_only_W50_pct = -100*d./(1+d);
+
+% Compare each superposition with the exact collision of the same energy.
+R.E_sup = 16*g.*(1+d);
+assert(all(R.E_sup>16),'No positive scattering speed at this energy.');
+R.v_E = sqrt(1-(16./R.E_sup).^2);
+R.peak_E = R.E_sup.^2/32;
+R.W50_E = 16*log(3)./R.E_sup;
+R.peak_equal_pct = 100*(R.peak_sep./R.peak_E-1);
+R.W50_equal_pct = 100*(R.W50_sep./R.W50_E-1);
+end
+
+function write_launch_table(R,outDir)
+rows = R(R.half_separation == 3,:);
+coarse = sortrows(rows(rows.h == 0.025,:),'v');
+fine = sortrows(rows(rows.h == 0.0125,:),'v');
+assert(height(coarse)==4 && isequal(coarse.v,fine.v) && isequal(coarse.v_E,fine.v_E));
 file = fopen(fullfile(outDir,'launch_rows.tex'),'w');
 assert(file >= 0,'Could not write the launch comparison.');
 closer = onCleanup(@() fclose(file));
-for j = 1:size(values,2)
-    fprintf(file,'%s',labels{j});
-    fprintf(file,' & $%+.3f$',values(:,j));
+for j = 1:height(fine)
+    fprintf(file,'%.1f & $%+.3f$ & %.6f',fine.v(j),fine.delta_E_pct(j),fine.v_E(j));
+    fprintf(file,' & $%+.3f$',coarse.peak_equal_pct(j),coarse.W50_equal_pct(j), ...
+        fine.peak_equal_pct(j),fine.W50_equal_pct(j));
     fprintf(file,' %s\n','\\');
 end
+disp(rows(rows.h<=0.025,{'v','h','delta_E_pct','v_E','peak_equal_pct','W50_equal_pct'}))
 end
 
 function plot_profiles(s,outDir)
